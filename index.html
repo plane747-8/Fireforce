@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#101812">
+    <meta name="description" content="FIREFORCE — Wildfire Intelligence & Response">
+    <title>FIREFORCE | Wildfire Intelligence &amp; Response</title>
+    <link rel="stylesheet" href="styles.css">
+    <script src="main.js" defer></script>
+    <script src="operation.js" defer></script>
+  </head>
+  <body>
+    <main class="screen">
+      <canvas class="landscape" aria-hidden="true"></canvas>
+      <div class="vignette" aria-hidden="true"></div>
+      <div class="grain" aria-hidden="true"></div>
+
+      <header class="topbar">
+        <a class="wordmark" href="#" aria-label="Fireforce home">
+          <span class="wordmark-mark" aria-hidden="true">F</span>
+          <span>FIELD OPERATIONS<span class="wordmark-divider"> / </span>01</span>
+        </a>
+        <div class="status">
+          <span class="status-dot" aria-hidden="true"></span>
+          SYSTEMS NOMINAL
+        </div>
+      </header>
+
+      <section class="hero" aria-labelledby="game-title">
+        <p class="eyebrow"><span class="eyebrow-line"></span> WILDFIRE INTELLIGENCE &amp; RESPONSE</p>
+        <h1 id="game-title">FIRE<span>FORCE</span></h1>
+        <p class="tagline">Read the land. See the fire coming.</p>
+
+        <nav class="menu" aria-label="Main menu">
+          <button class="menu-button menu-button-primary" type="button" data-action="solo">
+            <span class="button-index">01</span>
+            <span>PLAY BY YOURSELF</span>
+            <span class="button-arrow" aria-hidden="true">↗</span>
+          </button>
+          <button class="menu-button" type="button" data-action="friends">
+            <span class="button-index">02</span>
+            <span>PLAY WITH FRIENDS</span>
+            <span class="button-arrow" aria-hidden="true">↗</span>
+          </button>
+          <button class="menu-button menu-button-quiet" type="button" data-action="settings">
+            <span class="button-index">03</span>
+            <span>SETTINGS</span>
+            <span class="button-arrow" aria-hidden="true">↗</span>
+          </button>
+        </nav>
+
+        <p class="menu-message" aria-live="polite"></p>
+      </section>
+
+      <section class="operation" aria-labelledby="operation-title" hidden>
+        <div class="operation-heading">
+          <button class="back-button" type="button" data-action="home">← MAIN MENU</button>
+          <div class="mission-heading">
+            <p class="eyebrow"><span class="eyebrow-line"></span> SOLO FIELD OPERATION 001</p>
+            <h2 id="operation-title">PRE-SEASON DEPLOYMENT</h2>
+          </div>
+          <div class="operation-clock">
+            <span id="phase-label">DEPLOYMENT PHASE</span>
+            <strong id="operation-clock">DAY 01 / 06:00</strong>
+          </div>
+        </div>
+
+        <div class="operation-layout">
+          <section class="map-frame" aria-label="Forest sector map">
+            <div class="map-topline">
+              <span>SECTOR MAP <span class="map-divider">/</span> NORTH FORK</span>
+              <span class="map-instruction" id="map-instruction">DRONE AT BASE — TAKE OFF TO BEGIN FLIGHT</span>
+              <button class="camera-toggle" id="camera-toggle" type="button" aria-pressed="false">CAMERA: TOP-DOWN</button>
+            </div>
+            <canvas class="operation-map" width="900" height="560" aria-label="Forest sector map. Pilot the drone with WASD, arrow keys, or the directional pad.">
+              Forest sector map. Fly the drone to deploy sensor pods and return to base.
+            </canvas>
+            <div class="map-legend">
+              <span><i class="legend-sensor"></i> SENSOR COVERAGE</span>
+              <span><i class="legend-clearing"></i> SAFE LANDING CLEARING</span>
+              <span><i class="legend-risk"></i> ELEVATED FIRE RISK</span>
+              <span><i class="legend-road"></i> ACCESS TRACK</span>
+              <span><i class="legend-drone"></i> DRONE</span>
+            </div>
+          </section>
+
+          <aside class="operations-panel" aria-label="Operation status">
+            <div class="panel-section weather-panel">
+              <p class="panel-kicker">LIVE CONDITIONS <span id="weather-status">FORECAST</span></p>
+              <div class="weather-grid">
+                <div><strong id="temperature">24°</strong><span>TEMP</span></div>
+                <div><strong id="humidity">32%</strong><span>HUMIDITY</span></div>
+                <div><strong id="wind">12</strong><span>WIND KM/H</span></div>
+              </div>
+              <p class="wind-direction"><span class="wind-arrow" aria-hidden="true">↗</span> WIND FROM THE SOUTHWEST</p>
+            </div>
+
+            <div class="panel-section drone-panel">
+              <p class="panel-kicker">RECON DRONE <span id="drone-status">DOCKED AT BASE</span></p>
+              <div class="battery-copy"><span>FLIGHT BATTERY</span><strong id="battery-label">100%</strong></div>
+              <div class="battery-track" role="meter" aria-label="Drone battery" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">
+                <span id="battery-fill"></span>
+              </div>
+              <div class="altitude-copy"><span>ALTITUDE <strong id="ground-status">LANDED</strong></span><strong id="altitude-label">0 FT</strong></div>
+              <div class="altitude-track" role="meter" aria-label="Drone altitude" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                <span id="altitude-fill"></span>
+              </div>
+              <div class="altitude-controls">
+                <button type="button" id="go-higher" aria-label="Go higher">↑ GO HIGHER</button>
+                <button type="button" id="go-lower" aria-label="Go lower">↓ GO LOWER</button>
+              </div>
+              <div class="drone-control-row">
+                <div class="drone-payload"><span>PODS ABOARD</span><strong id="payload-count">3 / 3</strong></div>
+                <div class="flight-pad" aria-label="Drone directional controls">
+                  <button type="button" data-control="up" aria-label="Fly north">↑</button>
+                  <button type="button" data-control="left" aria-label="Fly west">←</button>
+                  <button type="button" data-control="down" aria-label="Fly south">↓</button>
+                  <button type="button" data-control="right" aria-label="Fly east">→</button>
+                </div>
+              </div>
+              <p class="flight-control-hint">W / A / S / D OR ARROW KEYS</p>
+            </div>
+
+            <div class="panel-section objective-panel">
+              <p class="panel-kicker">MISSION OBJECTIVE <span>01 / 01</span></p>
+              <h3 id="mission-status">PLACE YOUR SENSOR NETWORK</h3>
+              <p id="mission-description">Fly the drone across the woodland and deploy pods over separate dry-fuel zones. Return to base before the flight battery runs out.</p>
+              <div class="pod-progress">
+                <div class="pod-progress-copy"><span>FIELD PODS</span><strong><span id="pod-count">0</span> / 3</strong></div>
+                <div class="pod-slots" aria-hidden="true"><i></i><i></i><i></i></div>
+              </div>
+            </div>
+
+            <div class="event-panel" id="event-panel" aria-live="polite">
+              <span class="event-icon" aria-hidden="true">⌁</span>
+              <div>
+                <p class="panel-kicker" id="event-kicker">FIELD INTELLIGENCE</p>
+                <p id="event-message">No active incidents. Sensors will report heat anomalies once monitoring begins.</p>
+              </div>
+            </div>
+
+            <button class="operation-action" id="operation-action" type="button" disabled>
+              <span id="operation-action-label">TAKE OFF / START DRONE</span>
+              <span aria-hidden="true">↗</span>
+            </button>
+            <button class="pod-action" id="drop-pod-action" type="button" hidden>DROP SENSOR POD <span aria-hidden="true">↓</span></button>
+            <button class="retry-action" id="retry-action" type="button" hidden>RESTART OPERATION</button>
+          </aside>
+        </div>
+
+        <p class="operation-hint" id="operation-hint">TAKE OFF <span>•</span> PILOT WITH W / A / S / D OR ARROW KEYS <span>•</span> RETURN TO BASE</p>
+      </section>
+
+      <footer class="footer">
+        <div class="footer-coordinate">N 45° 31' 12.8" &nbsp; W 122° 40' 55.1"</div>
+        <div class="footer-note"><span class="footer-rule"></span> PREPARE BEFORE THE SEASON</div>
+        <div class="footer-version">EARLY ACCESS <span>—</span> BUILD 001</div>
+      </footer>
+
+      <dialog class="settings-dialog" aria-labelledby="settings-title">
+        <form method="dialog">
+          <div class="dialog-heading">
+            <div>
+              <p class="eyebrow">PREFERENCES</p>
+              <h2 id="settings-title">SETTINGS</h2>
+            </div>
+            <button class="close-button" aria-label="Close settings">×</button>
+          </div>
+          <label class="setting-row" for="motion-toggle">
+            <span>
+              <strong>Reduced motion</strong>
+              <small>Keep the forest still while you plan.</small>
+            </span>
+            <input id="motion-toggle" type="checkbox">
+          </label>
+          <p class="settings-note">More field options will be available as the operation systems come online.</p>
+          <button class="confirm-button" value="close">DONE <span aria-hidden="true">↗</span></button>
+        </form>
+      </dialog>
+      <div class="mission-failed-flash" id="mission-failed-flash" role="alert" aria-live="assertive" hidden>
+        <strong>MISSION FAILED</strong>
+        <span id="mission-failed-reason">The operation has ended.</span>
+      </div>
+    </main>
+  </body>
+</html>

@@ -299,16 +299,18 @@ function drawSideView() {
   sky.addColorStop(0, "#192925");
   sky.addColorStop(0.65, "#33453a");
   sky.addColorStop(1, "#18271e");
-  mapContext.fillStyle = sky;
-  mapContext.fillRect(0, 0, mapWidth, mapHeight);
-
   const groundY = mapHeight * 0.76;
+  mapContext.fillStyle = sky;
+  mapContext.fillRect(0, 0, mapWidth, groundY);
+
   const altitudePixelsPerFoot = 1.8;
   const treesInView = forest
     .filter((tree) => Math.abs(tree.y - drone.y) < 230)
     .sort((first, second) => second.y - first.y);
 
-  mapContext.fillStyle = "rgba(12, 21, 16, 0.88)";
+  mapContext.fillStyle = imageryMode === "satellite"
+    ? "rgba(12, 21, 16, 0.3)"
+    : "rgba(12, 21, 16, 0.88)";
   mapContext.beginPath();
   mapContext.moveTo(0, groundY);
   mapContext.quadraticCurveTo(mapWidth * 0.47, groundY - 30, mapWidth, groundY + 10);
@@ -409,7 +411,9 @@ function drawSideView() {
   mapContext.font = '11px "DM Mono", monospace';
   mapContext.fillText(`SIDE CAMERA  /  ${drone.altitude} FT AGL  /  ${drone.altitude === 0 ? "LANDED" : "IN THE AIR"}`, 22, 29);
   mapContext.fillStyle = "rgba(220, 228, 211, 0.72)";
-  mapContext.fillText("LOCAL CANOPY PROFILE — LOWER CAREFULLY BELOW TREETOPS", 22, mapHeight - 22);
+  mapContext.fillText(imageryMode === "satellite"
+    ? "USGS AERIAL GROUND CONTEXT — LOCAL CANOPY PROFILE"
+    : "LOCAL CANOPY PROFILE — LOWER CAREFULLY BELOW TREETOPS", 22, mapHeight - 22);
 
   if (fire.active) {
     const fireX = mapWidth * 0.5 + (fire.x - drone.x) * 0.88;

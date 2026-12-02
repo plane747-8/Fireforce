@@ -48,6 +48,8 @@ const initialBaseLocation = { ...baseLocation };
 const maxAltitude = 100;
 const altitudeStep = 10;
 const worldMetersPerUnit = 75;
+const landingSiteCount = 18;
+const landingSiteRadius = 11;
 const levels = [
   {
     name: "NORTH FORK",
@@ -139,7 +141,7 @@ function createForestTree(x, y, seed) {
     ? 3 + localRandom(seed + 73.17) * 7
     : 5 + localRandom(seed + 73.17) * 13;
   if (distance({ x, y }, baseLocation) < baseRadius + size
-    || landingSites.some((site) => distance({ x, y }, site) < 40 + size)) return null;
+    || landingSites.some((site) => distance({ x, y }, site) < landingSiteRadius * 1.7 + size)) return null;
   return { x, y, size, shade: Math.floor(localRandom(seed + 11.3) * 3) };
 }
 
@@ -158,20 +160,19 @@ function populateForest(seedOffset = 0) {
 
 function populateLandingSites(seedOffset = 0) {
   let attempts = 0;
-  while (landingSites.length < 4 && attempts < 120) {
+  while (landingSites.length < landingSiteCount && attempts < 900) {
     const seed = regionStep * 1531 + seedOffset * 67 + attempts * 97.31;
     const candidate = {
-      x: 60 + localRandom(seed) * (mapWidth - 120),
-      y: 60 + localRandom(seed + 23.7) * (mapHeight - 120),
+      x: 35 + localRandom(seed) * (mapWidth - 70),
+      y: 35 + localRandom(seed + 23.7) * (mapHeight - 70),
     };
     attempts += 1;
-    if (distance(candidate, drone) < 70
-      || distance(candidate, baseLocation) < baseRadius + 30
-      || landingSites.some((site) => distance(candidate, site) < 115)
-      || forest.some((tree) => distance(candidate, tree) < 48 + tree.size)) continue;
+    if (distance(candidate, drone) < 42
+      || distance(candidate, baseLocation) < baseRadius + 18
+      || landingSites.some((site) => distance(candidate, site) < 48)) continue;
     landingSites.push(candidate);
     for (let index = forest.length - 1; index >= 0; index -= 1) {
-      if (distance(candidate, forest[index]) < 48) forest.splice(index, 1);
+      if (distance(candidate, forest[index]) < landingSiteRadius * 1.7) forest.splice(index, 1);
     }
   }
 }
@@ -301,10 +302,11 @@ function drawSideView() {
   mapContext.fillStyle = sky;
   mapContext.fillRect(0, 0, mapWidth, mapHeight);
 
-  const groundY = mapHeight * 0.82;
+  const groundY = mapHeight * 0.76;
+  const altitudePixelsPerFoot = 1.8;
   const treesInView = forest
-    .filter((tree) => Math.abs(tree.y - drone.y) < 120)
-    .sort((first, second) => first.size - second.size);
+    .filter((tree) => Math.abs(tree.y - drone.y) < 230)
+    .sort((first, second) => second.y - first.y);
 
   mapContext.fillStyle = "rgba(12, 21, 16, 0.88)";
   mapContext.beginPath();
@@ -315,12 +317,27 @@ function drawSideView() {
   mapContext.closePath();
   mapContext.fill();
 
+  for (let index = 0; index < 38; index += 1) {
+    const seed = index * 43.17 + 17.3;
+    const x = localRandom(seed) * mapWidth;
+    const treeHeight = 24 + localRandom(seed + 11.7) * 34;
+    const width = treeHeight * 0.38;
+    mapContext.fillStyle = index % 3 === 0 ? "rgba(33, 56, 39, 0.88)" : "rgba(40, 66, 45, 0.82)";
+    mapContext.beginPath();
+    mapContext.moveTo(x, groundY - treeHeight);
+    mapContext.lineTo(x - width, groundY + 3);
+    mapContext.lineTo(x + width, groundY + 3);
+    mapContext.closePath();
+    mapContext.fill();
+  }
+
   for (const tree of treesInView) {
     const relativeX = tree.x - drone.x;
     const x = mapWidth * 0.5 + relativeX * 0.88;
     if (x < -40 || x > mapWidth + 40) continue;
-    const treeHeight = tree.size * 4;
-    const width = treeHeight * 0.46;
+    const depthScale = Math.max(0.72, Math.min(1.18, 1 + (tree.y - drone.y) / 650));
+    const treeHeight = (tree.size * 4 + 5) * altitudePixelsPerFoot * depthScale;
+    const width = treeHeight * 0.42;
     const top = groundY - treeHeight;
     const colors = ["#294532", "#34533a", "#3e6042"];
     mapContext.fillStyle = "#493f2a";
@@ -345,40 +362,47 @@ function drawSideView() {
   mapContext.setLineDash([5, 6]);
   mapContext.beginPath();
   mapContext.moveTo(mapWidth * 0.5, groundY);
-  mapContext.lineTo(mapWidth * 0.5, groundY - maxAltitude * 2.65);
+  mapContext.lineTo(mapWidth * 0.5, groundY - maxAltitude * altitudePixelsPerFoot);
   mapContext.stroke();
   mapContext.setLineDash([]);
 
   for (let feet = 0; feet <= maxAltitude; feet += 20) {
-    const y = groundY - feet * 2.65;
+    const y = groundY - feet * altitudePixelsPerFoot;
     mapContext.strokeStyle = "rgba(225, 233, 214, 0.22)";
     mapContext.beginPath();
     mapContext.moveTo(mapWidth * 0.5 - 8, y);
     mapContext.lineTo(mapWidth * 0.5 + 8, y);
     mapContext.stroke();
-    mapContext.fillStyle = "rgba(225, 233, 214, 0.72)";
-    mapContext.font = '9px "DM Mono", monospace';
-    mapContext.fillText(`${feet} FT`, mapWidth * 0.5 + 13, y + 3);
+    if (feet !== drone.altitude) {
+      mapContext.fillStyle = "rgba(225, 233, 214, 0.72)";
+      mapContext.font = '9px "DM Mono", monospace';
+      mapContext.fillText(`${feet} FT`, mapWidth * 0.5 + 18, y + 3);
+    }
   }
 
-  const droneY = groundY - drone.altitude * 2.65;
+  const droneY = groundY - drone.altitude * altitudePixelsPerFoot;
   mapContext.save();
   mapContext.translate(mapWidth * 0.5, droneY);
   mapContext.strokeStyle = drone.crashed ? "#f07865" : "#d3ef83";
   mapContext.fillStyle = "rgba(211, 239, 131, 0.18)";
-  mapContext.lineWidth = 3;
+  mapContext.lineWidth = 2;
   mapContext.beginPath();
-  mapContext.arc(0, 0, 16, 0, Math.PI * 2);
+  mapContext.arc(0, 0, 6, 0, Math.PI * 2);
   mapContext.fill();
   mapContext.stroke();
   mapContext.beginPath();
-  mapContext.moveTo(-20, 0);
-  mapContext.lineTo(20, 0);
-  mapContext.moveTo(-10, -8);
-  mapContext.lineTo(10, 8);
-  mapContext.moveTo(-10, 8);
-  mapContext.lineTo(10, -8);
+  mapContext.moveTo(-11, 0);
+  mapContext.lineTo(11, 0);
+  mapContext.moveTo(-6, -5);
+  mapContext.lineTo(6, 5);
+  mapContext.moveTo(-6, 5);
+  mapContext.lineTo(6, -5);
   mapContext.stroke();
+  mapContext.fillStyle = "#e8e7dc";
+  mapContext.font = '8px "DM Mono", monospace';
+  mapContext.textAlign = "center";
+  mapContext.fillText("UAV 01", 0, -13);
+  mapContext.textAlign = "start";
   mapContext.restore();
 
   mapContext.fillStyle = "#e8e7dc";
@@ -392,7 +416,7 @@ function drawSideView() {
     if (fireX > 12 && fireX < mapWidth - 12) {
       mapContext.fillStyle = "#f08c54";
       mapContext.beginPath();
-      mapContext.arc(fireX, groundY - 8, 8, 0, Math.PI * 2);
+      mapContext.arc(fireX, groundY - 8, 6, 0, Math.PI * 2);
       mapContext.fill();
       mapContext.fillStyle = "#ffd9af";
       mapContext.fillText("FIRE", fireX + 13, groundY - 7);
@@ -519,17 +543,17 @@ function drawForest() {
 function drawLandingSites() {
   for (const site of landingSites) {
     mapContext.beginPath();
-    mapContext.arc(site.x, site.y, 31, 0, Math.PI * 2);
-    mapContext.fillStyle = "rgba(142, 211, 194, 0.06)";
+    mapContext.arc(site.x, site.y, landingSiteRadius, 0, Math.PI * 2);
+    mapContext.fillStyle = "rgba(142, 211, 194, 0.12)";
     mapContext.fill();
     mapContext.strokeStyle = "rgba(142, 211, 194, 0.58)";
-    mapContext.lineWidth = 1;
-    mapContext.setLineDash([3, 5]);
+    mapContext.lineWidth = 1.5;
+    mapContext.setLineDash([2, 3]);
     mapContext.stroke();
     mapContext.setLineDash([]);
-    mapContext.font = '8px "DM Mono", monospace';
+    mapContext.font = '7px "DM Mono", monospace';
     mapContext.fillStyle = "rgba(174, 223, 208, 0.86)";
-    mapContext.fillText("CLEARING", site.x - 24, site.y + 44);
+    mapContext.fillText("LAND", site.x - 12, site.y + 3);
   }
 }
 
@@ -590,21 +614,21 @@ function drawDrone() {
   mapContext.fillStyle = drone.airborne ? "rgba(211, 239, 131, 0.2)" : "rgba(211, 239, 131, 0.1)";
   mapContext.lineWidth = 2;
   mapContext.beginPath();
-  mapContext.arc(0, 0, drone.airborne ? 17 : 13, 0, Math.PI * 2);
+  mapContext.arc(0, 0, drone.airborne ? 9 : 8, 0, Math.PI * 2);
   mapContext.fill();
   mapContext.stroke();
   mapContext.beginPath();
-  mapContext.moveTo(-9, -8);
-  mapContext.lineTo(9, 8);
-  mapContext.moveTo(-9, 8);
-  mapContext.lineTo(9, -8);
-  mapContext.moveTo(-7, 0);
-  mapContext.lineTo(8, 0);
+  mapContext.moveTo(-5, -4);
+  mapContext.lineTo(5, 4);
+  mapContext.moveTo(-5, 4);
+  mapContext.lineTo(5, -4);
+  mapContext.moveTo(-4, 0);
+  mapContext.lineTo(5, 0);
   mapContext.stroke();
   for (const side of [-1, 1]) {
     for (const forward of [-1, 1]) {
       mapContext.beginPath();
-      mapContext.arc(forward * 8, side * 8, 3, 0, Math.PI * 2);
+      mapContext.arc(forward * 5, side * 4, 1.7, 0, Math.PI * 2);
       mapContext.fillStyle = "#d3ef83";
       mapContext.fill();
     }
@@ -620,7 +644,7 @@ function drawDrone() {
     : drone.airborne
       ? "UAV 01 / AIRBORNE"
       : "UAV 01 / DOCKED";
-  mapContext.fillText(droneLabel, drone.x + 22, drone.y - 12);
+  mapContext.fillText(droneLabel, drone.x + 14, drone.y - 10);
 }
 
 function drawSensor(sensor) {
@@ -692,7 +716,7 @@ function updateDeploymentUI() {
   updateAltitudeUI();
 
   const atBase = distance(drone, baseLocation) <= baseRadius;
-  const atRechargeSite = atBase || landingSites.some((site) => distance(drone, site) <= 40);
+  const atRechargeSite = atBase || landingSites.some((site) => distance(drone, site) <= landingSiteRadius * 1.4);
   const tooCloseToSensor = sensors.some((sensor) => distance(drone, sensor) < 70);
   dropPodAction.hidden = phase !== "deploy" || drone.airborne;
   dropPodAction.disabled = sensors.length >= 3 || atBase || tooCloseToSensor;
@@ -866,7 +890,7 @@ function rechargeFromBase(now) {
 
 function atRechargeSite() {
   return distance(drone, baseLocation) <= baseRadius
-    || landingSites.some((site) => distance(drone, site) <= 40);
+    || landingSites.some((site) => distance(drone, site) <= landingSiteRadius * 1.4);
 }
 
 function dropSensorPod() {
@@ -1216,6 +1240,7 @@ function resetOperation() {
   map.classList.toggle("is-satellite-overlay", imageryMode === "satellite");
   if (imageryMode === "satellite" && imageryReady) drawImageryTiles();
   populateForest();
+  populateLandingSites();
   updateDeploymentUI();
   drawMap();
 }

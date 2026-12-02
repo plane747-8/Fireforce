@@ -2,6 +2,8 @@ const canvas = document.querySelector(".landscape");
 const context = canvas.getContext("2d");
 const message = document.querySelector(".menu-message");
 const settingsDialog = document.querySelector(".settings-dialog");
+const learnDialog = document.querySelector("#learn-dialog");
+const projectDialog = document.querySelector("#project-dialog");
 const motionToggle = document.querySelector("#motion-toggle");
 const screen = document.querySelector(".screen");
 const hero = document.querySelector(".hero");
@@ -97,6 +99,16 @@ document.querySelectorAll("[data-action]").forEach((button) => {
 
     if (action === "settings") {
       settingsDialog.showModal();
+      return;
+    }
+
+    if (action === "learn") {
+      learnDialog.showModal();
+      return;
+    }
+
+    if (action === "project") {
+      projectDialog.showModal();
       return;
     }
 

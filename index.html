@@ -43,6 +43,16 @@
             <span>SETTINGS</span>
             <span class="button-arrow" aria-hidden="true">↗</span>
           </button>
+          <button class="menu-button menu-button-quiet" type="button" data-action="learn">
+            <span class="button-index">03</span>
+            <span>LEARN</span>
+            <span class="button-arrow" aria-hidden="true">↗</span>
+          </button>
+          <button class="menu-button menu-button-quiet" type="button" data-action="project">
+            <span class="button-index">04</span>
+            <span>OUR PROJECT</span>
+            <span class="button-arrow" aria-hidden="true">↗</span>
+          </button>
         </nav>
 
         <p class="menu-message" aria-live="polite"></p>
@@ -185,6 +195,54 @@
             <input id="motion-toggle" type="checkbox">
           </label>
           <p class="settings-note">More field options will be available as the operation systems come online.</p>
+          <button class="confirm-button" value="close">DONE <span aria-hidden="true">↗</span></button>
+        </form>
+      </dialog>
+      <dialog class="settings-dialog info-dialog" id="learn-dialog" aria-labelledby="learn-title">
+        <form method="dialog">
+          <div class="dialog-heading">
+            <div>
+              <p class="eyebrow">WILDFIRE FIELD GUIDE</p>
+              <h2 id="learn-title">LEARN</h2>
+            </div>
+            <button class="close-button" aria-label="Close Learn">×</button>
+          </div>
+          <div class="info-content">
+            <section>
+              <h3>What is a wildfire?</h3>
+              <p>A wildfire is an uncontrolled fire burning in vegetation. It can start naturally, such as from lightning, or from human activity. Dry fuel, wind, heat, and terrain can affect how quickly it spreads.</p>
+            </section>
+            <section>
+              <h3>How can wildfires cause damage?</h3>
+              <ul>
+                <li><strong>People and communities:</strong> Fires can threaten lives, homes, roads, power lines, and other infrastructure, and may force evacuations.</li>
+                <li><strong>Health and air:</strong> Smoke can travel far from a fire and irritate the lungs and heart, especially for children, older adults, and people with existing health conditions.</li>
+                <li><strong>Land and water:</strong> Severe fires can damage habitats and leave soil more vulnerable to erosion, which may affect streams and water supplies.</li>
+              </ul>
+              <p>Fire effects vary. Some ecosystems are adapted to periodic fire, but intense or poorly timed fires can cause lasting harm.</p>
+            </section>
+            <section>
+              <h3>Why early detection matters</h3>
+              <p>Finding a fire early gives trained responders more time to assess conditions and choose an appropriate response. FIREFORCE turns that idea into a sensor-deployment and decision-making simulation.</p>
+            </section>
+            <p class="info-sources">Learn more: <a href="https://www.ready.gov/wildfires" target="_blank" rel="noopener noreferrer">Ready.gov wildfire safety</a> · <a href="https://www.airnow.gov/wildfire-smoke/" target="_blank" rel="noopener noreferrer">AirNow wildfire smoke</a></p>
+          </div>
+          <button class="confirm-button" value="close">DONE <span aria-hidden="true">↗</span></button>
+        </form>
+      </dialog>
+      <dialog class="settings-dialog info-dialog" id="project-dialog" aria-labelledby="project-title">
+        <form method="dialog">
+          <div class="dialog-heading">
+            <div>
+              <p class="eyebrow">FIELD OPERATIONS / 01</p>
+              <h2 id="project-title">OUR PROJECT</h2>
+            </div>
+            <button class="close-button" aria-label="Close Our Project">×</button>
+          </div>
+          <div class="info-content project-placeholder">
+            <p>Project details coming soon.</p>
+            <p>This space is ready for the story, goals, and people behind FIREFORCE. We’ll add your wording here when you’re ready to share it.</p>
+          </div>
           <button class="confirm-button" value="close">DONE <span aria-hidden="true">↗</span></button>
         </form>
       </dialog>

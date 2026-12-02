@@ -44,12 +44,18 @@ const missionFailedReason = document.querySelector("#mission-failed-reason");
 const mapWidth = map.width;
 const mapHeight = map.height;
 const baseLocation = { x: 86, y: 492 };
+const initialBaseLocation = { ...baseLocation };
 const maxAltitude = 100;
 const altitudeStep = 10;
+const worldMetersPerUnit = 75;
 const levels = [
   {
     name: "NORTH FORK",
     title: "PRE-SEASON DEPLOYMENT",
+    latitude: 45.31,
+    longitude: -121.75,
+    mapLabel: "OREGON CASCADES / CONIFER FOREST",
+    treeDensity: 1,
     battery: 100,
     sensorRange: 178,
     ignitionTick: 7,
@@ -60,8 +66,12 @@ const levels = [
     wind: 12,
   },
   {
-    name: "PINE RIDGE",
+    name: "REDWOOD COAST",
     title: "DRY WIND WATCH",
+    latitude: 41.3,
+    longitude: -124.0,
+    mapLabel: "CALIFORNIA / REDWOOD FOREST",
+    treeDensity: 1.15,
     battery: 88,
     sensorRange: 158,
     ignitionTick: 6,
@@ -72,8 +82,12 @@ const levels = [
     wind: 20,
   },
   {
-    name: "ASH CANYON",
-    title: "RED FLAG EMERGENCY",
+    name: "GRAND CANYON",
+    title: "GRAND CANYON WATCH",
+    latitude: 36.1,
+    longitude: -112.1,
+    mapLabel: "GRAND CANYON / PINYON & SCRUB",
+    treeDensity: 0.3,
     battery: 78,
     sensorRange: 140,
     ignitionTick: 5,
@@ -90,12 +104,13 @@ const flightDrainRate = 1.8;
 const hoverDrainRate = 0.9;
 const rechargeRate = 12;
 const sensors = [];
-const landingSites = [
+const initialLandingSites = [
   { x: 250, y: 120 },
   { x: 465, y: 245 },
   { x: 760, y: 330 },
   { x: 520, y: 455 },
 ];
+const landingSites = initialLandingSites.map((site) => ({ ...site }));
 const drone = { x: baseLocation.x, y: baseLocation.y, battery: 100, altitude: 0, airborne: false, crashed: false, headingX: 1, headingY: 0 };
 const fire = { active: false, age: 0, visible: false, x: 0, y: 0 };
 let phase = "deploy";
@@ -111,20 +126,90 @@ let imageryReady = false;
 let missionFlashTimer = 0;
 const heldControls = new Set();
 
-const forest = Array.from({ length: 520 }, (_, index) => {
-  const seed = index * 127.1 + 31.7;
-  const random = (value) => {
-    const raw = Math.sin(value) * 43758.5453;
-    return raw - Math.floor(raw);
+let forest = [];
+let imageryCenter = { latitude: levels[0].latitude, longitude: levels[0].longitude };
+let regionStep = 0;
+const localRandom = (seed) => {
+  const raw = Math.sin(seed) * 43758.5453;
+  return raw - Math.floor(raw);
+};
+
+function createForestTree(x, y, seed) {
+  const size = levels[levelIndex].treeDensity < 0.5
+    ? 3 + localRandom(seed + 73.17) * 7
+    : 5 + localRandom(seed + 73.17) * 13;
+  if (distance({ x, y }, baseLocation) < baseRadius + size
+    || landingSites.some((site) => distance({ x, y }, site) < 40 + size)) return null;
+  return { x, y, size, shade: Math.floor(localRandom(seed + 11.3) * 3) };
+}
+
+function populateForest(seedOffset = 0) {
+  const desiredCount = Math.round(520 * levels[levelIndex].treeDensity);
+  const maxAttempts = desiredCount * 8;
+  let attempts = 0;
+  while (forest.length < desiredCount && attempts < maxAttempts) {
+    const seed = regionStep * 997 + seedOffset * 31 + attempts * 127.1 + 31.7;
+    const tree = createForestTree(localRandom(seed) * mapWidth, localRandom(seed + 19.19) * mapHeight, seed);
+    attempts += 1;
+    if (!tree || forest.some((existing) => distance(tree, existing) < 8)) continue;
+    forest.push(tree);
+  }
+}
+
+function populateLandingSites(seedOffset = 0) {
+  let attempts = 0;
+  while (landingSites.length < 4 && attempts < 120) {
+    const seed = regionStep * 1531 + seedOffset * 67 + attempts * 97.31;
+    const candidate = {
+      x: 60 + localRandom(seed) * (mapWidth - 120),
+      y: 60 + localRandom(seed + 23.7) * (mapHeight - 120),
+    };
+    attempts += 1;
+    if (distance(candidate, drone) < 70
+      || distance(candidate, baseLocation) < baseRadius + 30
+      || landingSites.some((site) => distance(candidate, site) < 115)
+      || forest.some((tree) => distance(candidate, tree) < 48 + tree.size)) continue;
+    landingSites.push(candidate);
+    for (let index = forest.length - 1; index >= 0; index -= 1) {
+      if (distance(candidate, forest[index]) < 48) forest.splice(index, 1);
+    }
+  }
+}
+
+function rebaseWorldForDrone() {
+  let shiftX = 0;
+  let shiftY = 0;
+  if (drone.x < mapWidth * 0.2) shiftX = mapWidth * 0.5 - drone.x;
+  else if (drone.x > mapWidth * 0.8) shiftX = mapWidth * 0.5 - drone.x;
+  if (drone.y < mapHeight * 0.2) shiftY = mapHeight * 0.5 - drone.y;
+  else if (drone.y > mapHeight * 0.8) shiftY = mapHeight * 0.5 - drone.y;
+  if (shiftX === 0 && shiftY === 0) return false;
+
+  const shift = (point) => {
+    point.x += shiftX;
+    point.y += shiftY;
   };
-  return {
-    x: random(seed) * mapWidth,
-    y: random(seed + 19.19) * mapHeight,
-    size: 5 + random(seed + 73.17) * 13,
-    shade: Math.floor(random(seed + 11.3) * 3),
-  };
-}).filter((tree) => distance(tree, baseLocation) > baseRadius + tree.size
-  && landingSites.every((site) => distance(tree, site) > 40 + tree.size));
+  shift(drone);
+  shift(baseLocation);
+  if (fire.active) shift(fire);
+  sensors.forEach(shift);
+  landingSites.forEach(shift);
+  forest.forEach(shift);
+
+  landingSites.splice(0, landingSites.length, ...landingSites.filter((site) =>
+    site.x > -70 && site.x < mapWidth + 70 && site.y > -70 && site.y < mapHeight + 70));
+  forest.splice(0, forest.length, ...forest.filter((tree) =>
+    tree.x > -40 && tree.x < mapWidth + 40 && tree.y > -40 && tree.y < mapHeight + 40));
+
+  const latitudeRadians = imageryCenter.latitude * Math.PI / 180;
+  imageryCenter.longitude -= shiftX * worldMetersPerUnit / (111320 * Math.cos(latitudeRadians));
+  imageryCenter.latitude += shiftY * worldMetersPerUnit / 111320;
+  regionStep += 1;
+  populateForest(regionStep);
+  populateLandingSites(regionStep);
+  if (imageryMode === "satellite" && imageryReady) drawImageryTiles();
+  return true;
+}
 
 function drawMap() {
   if (cameraMode === "side") {
@@ -168,12 +253,15 @@ function drawImageryTiles() {
   const height = satelliteMapElement.clientHeight;
   if (!width || !height) return;
 
-  const zoom = 16;
+  const latitude = imageryCenter.latitude * Math.PI / 180;
+  const viewportScale = satelliteMapElement.clientWidth / mapWidth;
+  const metersPerCssPixel = worldMetersPerUnit / viewportScale;
+  const equatorialMetersPerPixel = metersPerCssPixel / Math.cos(latitude);
+  const zoom = Math.max(8, Math.min(19, Math.round(Math.log2(2 * Math.PI * 6378137 / (256 * equatorialMetersPerPixel)))));
   const tileSize = 256;
   const tileCount = 2 ** zoom;
-  const latitude = 45.31 * Math.PI / 180;
   const worldSize = tileSize * tileCount;
-  const centerX = ((-121.75 + 180) / 360) * worldSize;
+  const centerX = ((imageryCenter.longitude + 180) / 360) * worldSize;
   const centerY = (0.5 - Math.log((1 + Math.sin(latitude)) / (1 - Math.sin(latitude))) / (4 * Math.PI)) * worldSize;
   const firstColumn = Math.floor((centerX - width / 2) / tileSize);
   const lastColumn = Math.floor((centerX + width / 2) / tileSize);
@@ -231,7 +319,7 @@ function drawSideView() {
     const relativeX = tree.x - drone.x;
     const x = mapWidth * 0.5 + relativeX * 0.88;
     if (x < -40 || x > mapWidth + 40) continue;
-    const treeHeight = tree.size * 5.4;
+    const treeHeight = tree.size * 4;
     const width = treeHeight * 0.46;
     const top = groundY - treeHeight;
     const colors = ["#294532", "#34533a", "#3e6042"];
@@ -458,7 +546,7 @@ function drawMapLabels() {
 
   mapContext.fillStyle = "rgba(232, 194, 146, 0.88)";
   mapContext.font = '9px "DM Mono", monospace';
-  mapContext.fillText(`${levels[levelIndex].name} / DRY FUEL ZONES`, 540, 40);
+  mapContext.fillText(levels[levelIndex].mapLabel, 430, 40);
   mapContext.fillStyle = "rgba(192, 197, 174, 0.62)";
   mapContext.fillText("NORTH FORK ACCESS TRACK", 50, 440);
 }
@@ -604,6 +692,7 @@ function updateDeploymentUI() {
   updateAltitudeUI();
 
   const atBase = distance(drone, baseLocation) <= baseRadius;
+  const atRechargeSite = atBase || landingSites.some((site) => distance(drone, site) <= 40);
   const tooCloseToSensor = sensors.some((sensor) => distance(drone, sensor) < 70);
   dropPodAction.hidden = phase !== "deploy" || drone.airborne;
   dropPodAction.disabled = sensors.length >= 3 || atBase || tooCloseToSensor;
@@ -625,8 +714,8 @@ function updateDeploymentUI() {
     return;
   }
 
-  droneStatus.textContent = atBase
-    ? drone.battery < 99 ? "RECHARGING AT BASE" : "LANDED AT BASE"
+  droneStatus.textContent = atRechargeSite
+    ? drone.battery < 99 ? atBase ? "RECHARGING AT BASE" : "RECHARGING IN FIELD" : atBase ? "LANDED AT BASE" : "LANDED AT FIELD SITE"
     : "LANDED IN FIELD";
   operationAction.hidden = false;
   if (sensors.length === 3) {
@@ -693,8 +782,8 @@ function updateFlight(now) {
   if (moving) {
     const directionX = horizontal / magnitude;
     const directionY = vertical / magnitude;
-    const nextX = Math.max(24, Math.min(mapWidth - 24, drone.x + directionX * droneSpeed * elapsed));
-    const nextY = Math.max(28, Math.min(mapHeight - 28, drone.y + directionY * droneSpeed * elapsed));
+    const nextX = drone.x + directionX * droneSpeed * elapsed;
+    const nextY = drone.y + directionY * droneSpeed * elapsed;
     const collision = findTreeCollision(nextX, nextY, drone.altitude, drone.x, drone.y);
     if (collision) {
       drone.x = nextX;
@@ -704,6 +793,7 @@ function updateFlight(now) {
     }
     drone.x = nextX;
     drone.y = nextY;
+    rebaseWorldForDrone();
     drone.headingX = directionX;
     drone.headingY = directionY;
   }
@@ -738,10 +828,12 @@ function changeAltitude(amount) {
     window.cancelAnimationFrame(flightFrame);
     flightFrame = 0;
     clearControls();
-    if (distance(drone, baseLocation) <= baseRadius) {
+    if (atRechargeSite()) {
       lastFlightFrame = performance.now();
-      setEvent("DRONE LANDED AT BASE", "UAV 01 is docked. Battery is charging while you prepare for the next flight.");
-      hint.textContent = "LANDED AT BASE  •  BATTERY RECHARGES AUTOMATICALLY";
+      const atBase = distance(drone, baseLocation) <= baseRadius;
+      setEvent(atBase ? "DRONE LANDED AT BASE" : "DRONE LANDED AT FIELD SITE",
+        "UAV 01 is safely landed. Battery is charging while you prepare for the next flight.");
+      hint.textContent = atBase ? "LANDED AT BASE  •  BATTERY RECHARGES AUTOMATICALLY" : "LANDED AT A CLEARING  •  BATTERY RECHARGES AUTOMATICALLY";
       rechargeFrame = window.requestAnimationFrame(rechargeFromBase);
     } else {
       setEvent("DRONE LANDED", "Clear landing confirmed. You can drop a sensor pod here or take off to continue.");
@@ -756,7 +848,7 @@ function changeAltitude(amount) {
 }
 
 function rechargeFromBase(now) {
-  if (phase !== "deploy" || drone.airborne || distance(drone, baseLocation) > baseRadius || drone.battery >= 100) return;
+  if (phase !== "deploy" || drone.airborne || !atRechargeSite() || drone.battery >= 100) return;
   const elapsed = Math.min((now - lastFlightFrame) / 1000, 0.2);
   lastFlightFrame = now;
   drone.battery = Math.min(100, drone.battery + elapsed * rechargeRate);
@@ -770,6 +862,11 @@ function rechargeFromBase(now) {
     drawMap();
     setEvent("BATTERY CHARGED", "UAV 01 is fully charged and ready for the next sortie.");
   }
+}
+
+function atRechargeSite() {
+  return distance(drone, baseLocation) <= baseRadius
+    || landingSites.some((site) => distance(drone, site) <= 40);
 }
 
 function dropSensorPod() {
@@ -794,8 +891,8 @@ function findTreeCollision(x, y, altitude, fromX = x, fromY = y) {
   const pathY = y - fromY;
   const pathLengthSquared = pathX * pathX + pathY * pathY;
   return forest.find((tree) => {
-    const canopyClearance = tree.size * 1.8;
-    const collisionRadius = tree.size * 0.72 + 4;
+    const canopyClearance = tree.size * 4 + 5;
+    const collisionRadius = tree.size * 0.39 + 5;
     if (altitude >= canopyClearance) return false;
     const projection = pathLengthSquared === 0
       ? 0
@@ -1063,6 +1160,16 @@ function resetOperation() {
   missionFlashTimer = 0;
   missionFailedFlash.hidden = true;
   sensors.length = 0;
+  baseLocation.x = initialBaseLocation.x;
+  baseLocation.y = initialBaseLocation.y;
+  landingSites.splice(0, landingSites.length, ...initialLandingSites.map((site) => ({ ...site })));
+  forest = [];
+  regionStep = 0;
+  imageryCenter.latitude = levels[levelIndex].latitude
+    + (baseLocation.y - mapHeight / 2) * worldMetersPerUnit / 111320;
+  imageryCenter.longitude = levels[levelIndex].longitude
+    + (mapWidth / 2 - baseLocation.x) * worldMetersPerUnit
+      / (111320 * Math.cos(levels[levelIndex].latitude * Math.PI / 180));
   drone.x = baseLocation.x;
   drone.y = baseLocation.y;
   drone.battery = levels[levelIndex].battery;
@@ -1107,6 +1214,8 @@ function resetOperation() {
   satelliteMapElement.hidden = imageryMode !== "satellite";
   imageryCredit.hidden = imageryMode !== "satellite";
   map.classList.toggle("is-satellite-overlay", imageryMode === "satellite");
+  if (imageryMode === "satellite" && imageryReady) drawImageryTiles();
+  populateForest();
   updateDeploymentUI();
   drawMap();
 }

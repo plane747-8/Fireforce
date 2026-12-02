@@ -57,7 +57,7 @@
         <div class="operation-heading">
           <button class="back-button" type="button" data-action="home">← MAIN MENU</button>
           <div class="mission-heading">
-            <p class="eyebrow"><span class="eyebrow-line"></span> SOLO CAMPAIGN <span id="campaign-level">LEVEL 01 / 03</span></p>
+            <p class="eyebrow"><span class="eyebrow-line"></span> SOLO CAMPAIGN <span id="campaign-level">LEVEL 01 / 04</span></p>
             <h2 id="operation-title">PRE-SEASON DEPLOYMENT</h2>
           </div>
           <div class="operation-clock">
@@ -69,7 +69,16 @@
         <div class="operation-layout">
           <section class="map-frame" aria-label="Forest sector map">
             <div class="map-topline">
-              <span>SECTOR MAP <span class="map-divider">/</span> <span id="sector-name">NORTH FORK</span></span>
+              <label class="region-picker" for="region-select">
+                <span>REGION</span>
+                <select id="region-select" aria-label="Choose operating region">
+                  <option value="0">OREGON · NORTH FORK</option>
+                  <option value="1">CALIFORNIA · REDWOOD COAST</option>
+                  <option value="2">MONTANA · FLATHEAD MOUNTAINS</option>
+                  <option value="3">ARIZONA · GRAND CANYON</option>
+                </select>
+              </label>
+              <span class="sector-label">SECTOR MAP <span class="map-divider">/</span> <span id="sector-name">NORTH FORK</span></span>
               <span class="map-instruction" id="map-instruction">DRONE AT BASE — TAKE OFF TO BEGIN FLIGHT</span>
               <button class="camera-toggle" id="imagery-toggle" type="button" aria-pressed="false" disabled>MAP: SIMULATED</button>
               <button class="camera-toggle" id="camera-toggle" type="button" aria-pressed="false">CAMERA: TOP-DOWN</button>

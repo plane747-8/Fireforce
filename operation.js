@@ -7,6 +7,7 @@ const actionLabel = document.querySelector("#operation-action-label");
 const campaignLevelLabel = document.querySelector("#campaign-level");
 const operationTitle = document.querySelector("#operation-title");
 const sectorNameLabel = document.querySelector("#sector-name");
+const regionSelect = document.querySelector("#region-select");
 const mapInstruction = document.querySelector("#map-instruction");
 const cameraToggle = document.querySelector("#camera-toggle");
 const imageryToggle = document.querySelector("#imagery-toggle");
@@ -84,11 +85,27 @@ const levels = [
     wind: 20,
   },
   {
+    name: "FLATHEAD",
+    title: "MONTANA MOUNTAIN WATCH",
+    latitude: 48.5,
+    longitude: -113.9,
+    mapLabel: "MONTANA / FLATHEAD MOUNTAINS",
+    treeDensity: 1.05,
+    battery: 82,
+    sensorRange: 150,
+    ignitionTick: 6,
+    responseWindow: 4,
+    spreadLimit: 15,
+    temperature: 28,
+    humidity: 26,
+    wind: 18,
+  },
+  {
     name: "GRAND CANYON",
     title: "GRAND CANYON WATCH",
     latitude: 36.1,
     longitude: -112.1,
-    mapLabel: "GRAND CANYON / PINYON & SCRUB",
+    mapLabel: "ARIZONA / GRAND CANYON",
     treeDensity: 0.3,
     battery: 78,
     sensorRange: 140,
@@ -722,7 +739,7 @@ function drawMapLabels() {
   mapContext.font = '9px "DM Mono", monospace';
   mapContext.fillText(levels[levelIndex].mapLabel, 430, 40);
   mapContext.fillStyle = "rgba(192, 197, 174, 0.62)";
-  mapContext.fillText("NORTH FORK ACCESS TRACK", 50, 440);
+  mapContext.fillText(`${levels[levelIndex].name} ACCESS TRACK`, 50, 440);
 }
 
 function drawBase() {
@@ -1248,15 +1265,15 @@ function finishOperation(success) {
     : "FIRE ESCAPED INITIAL ATTACK";
   missionDescription.textContent = success
     ? levelIndex === levels.length - 1
-      ? "All three sectors are secure. Your intelligence network caught each fire in time for responders to contain it."
-      : `Sector ${levels[levelIndex].name} is secure. The next operation has hotter, drier conditions and less time to respond.`
+      ? `All ${levels.length} regions are secure. Your intelligence network caught each fire in time for responders to contain it.`
+      : `Sector ${levels[levelIndex].name} is secure. The next operation has a different landscape and a more demanding response window.`
     : "The fire spread beyond the initial response window. Review your sensor coverage and try the operation again.";
   mapInstruction.textContent = success ? "SECTOR SECURE" : "INCIDENT SPREAD BEYOND CONTROL";
   hint.textContent = success ? "OPERATION COMPLETE  •  YOUR EARLY DETECTION PROTECTED THE SECTOR" : "REVIEW COVERAGE AND REDEPLOY YOUR SENSOR NETWORK";
   setEvent(success ? (levelIndex === levels.length - 1 ? "CAMPAIGN COMPLETE" : "MISSION COMPLETE") : "MISSION FAILED", success
     ? levelIndex === levels.length - 1
       ? "Excellent work, operator. You protected every sector in the campaign."
-      : "Good work, operator. The next sector has more severe conditions and a shorter response window."
+      : "Good work, operator. The next sector brings new terrain, forests, and operational challenges."
     : "No timely response reached the fire. Adjust the placement of your sensor pods.", !success);
   operationAction.hidden = true;
   retryAction.hidden = false;
@@ -1366,6 +1383,7 @@ function resetOperation() {
   phaseLabel.textContent = "DEPLOYMENT PHASE";
   clockLabel.textContent = "DAY 01 / 06:00";
   campaignLevelLabel.textContent = `LEVEL ${String(levelIndex + 1).padStart(2, "0")} / ${String(levels.length).padStart(2, "0")}`;
+  regionSelect.value = String(levelIndex);
   operationTitle.textContent = levels[levelIndex].title;
   sectorNameLabel.textContent = levels[levelIndex].name;
   missionStatus.textContent = "PILOT DRONE TO DEPLOY PODS";
@@ -1457,6 +1475,28 @@ retryAction.addEventListener("click", () => {
   if (phase === "won") {
     levelIndex = levelIndex === levels.length - 1 ? 0 : levelIndex + 1;
   }
+  resetOperation();
+});
+regionSelect.addEventListener("change", () => {
+  const nextLevelIndex = Number(regionSelect.value);
+  if (!Number.isInteger(nextLevelIndex) || !levels[nextLevelIndex]) {
+    regionSelect.value = String(levelIndex);
+    return;
+  }
+  if (nextLevelIndex === levelIndex) return;
+
+  const operationHasProgress = phase !== "deploy"
+    || drone.airborne
+    || sensors.length > 0
+    || tick > 0
+    || distance(drone, baseLocation) > 1;
+  if (operationHasProgress
+    && !window.confirm("Switching regions will restart this operation. Continue?")) {
+    regionSelect.value = String(levelIndex);
+    return;
+  }
+
+  levelIndex = nextLevelIndex;
   resetOperation();
 });
 window.addEventListener("start-solo-operation", resetOperation);

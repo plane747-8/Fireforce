@@ -119,7 +119,6 @@ document.querySelectorAll("[data-action]").forEach((button) => {
       return;
     }
 
-    message.textContent = "The multiplayer lobby is the next step in development.";
   });
 });
 

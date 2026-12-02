@@ -11,6 +11,8 @@ const mapInstruction = document.querySelector("#map-instruction");
 const cameraToggle = document.querySelector("#camera-toggle");
 const imageryToggle = document.querySelector("#imagery-toggle");
 const satelliteMapElement = document.querySelector("#satellite-map");
+const imageryCredit = document.querySelector("#imagery-credit");
+const imageryStatus = document.querySelector("#map-status");
 const phaseLabel = document.querySelector("#phase-label");
 const clockLabel = document.querySelector("#operation-clock");
 const podCountLabel = document.querySelector("#pod-count");
@@ -105,7 +107,7 @@ let rechargeFrame = 0;
 let lastFlightFrame = 0;
 let cameraMode = "top";
 let imageryMode = "simulated";
-let satelliteMap = null;
+let imageryReady = false;
 let missionFlashTimer = 0;
 const heldControls = new Set();
 
@@ -159,6 +161,47 @@ function drawSatelliteOverlay() {
   for (const sensor of sensors) drawSensor(sensor);
   if (fire.active) drawFire();
   drawDrone();
+}
+
+function drawImageryTiles() {
+  const width = satelliteMapElement.clientWidth;
+  const height = satelliteMapElement.clientHeight;
+  if (!width || !height) return;
+
+  const zoom = 16;
+  const tileSize = 256;
+  const tileCount = 2 ** zoom;
+  const latitude = 45.31 * Math.PI / 180;
+  const worldSize = tileSize * tileCount;
+  const centerX = ((-121.75 + 180) / 360) * worldSize;
+  const centerY = (0.5 - Math.log((1 + Math.sin(latitude)) / (1 - Math.sin(latitude))) / (4 * Math.PI)) * worldSize;
+  const firstColumn = Math.floor((centerX - width / 2) / tileSize);
+  const lastColumn = Math.floor((centerX + width / 2) / tileSize);
+  const firstRow = Math.floor((centerY - height / 2) / tileSize);
+  const lastRow = Math.floor((centerY + height / 2) / tileSize);
+  let failedTile = false;
+
+  satelliteMapElement.replaceChildren();
+  for (let row = firstRow; row <= lastRow; row += 1) {
+    if (row < 0 || row >= tileCount) continue;
+    for (let column = firstColumn; column <= lastColumn; column += 1) {
+      const wrappedColumn = ((column % tileCount) + tileCount) % tileCount;
+      const tile = document.createElement("img");
+      tile.alt = "";
+      tile.draggable = false;
+      tile.className = "imagery-tile";
+      tile.style.left = `${column * tileSize - centerX + width / 2}px`;
+      tile.style.top = `${row * tileSize - centerY + height / 2}px`;
+      tile.addEventListener("error", () => {
+        if (failedTile) return;
+        failedTile = true;
+        imageryStatus.textContent = "USGS imagery could not load. Switch to the simulated map or try again later.";
+        imageryStatus.hidden = false;
+      }, { once: true });
+      tile.src = `https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/${zoom}/${row}/${wrappedColumn}`;
+      satelliteMapElement.append(tile);
+    }
+  }
 }
 
 function drawSideView() {
@@ -1059,9 +1102,10 @@ function resetOperation() {
   cameraToggle.textContent = "CAMERA: TOP-DOWN";
   cameraToggle.setAttribute("aria-pressed", "false");
   if (imageryMode !== "satellite") imageryMode = "simulated";
-  imageryToggle.textContent = imageryMode === "satellite" ? "MAP: SATELLITE" : "MAP: SIMULATED";
+  imageryToggle.textContent = imageryMode === "satellite" ? "MAP: USGS AERIAL" : "MAP: SIMULATED";
   imageryToggle.setAttribute("aria-pressed", String(imageryMode === "satellite"));
   satelliteMapElement.hidden = imageryMode !== "satellite";
+  imageryCredit.hidden = imageryMode !== "satellite";
   map.classList.toggle("is-satellite-overlay", imageryMode === "satellite");
   updateDeploymentUI();
   drawMap();
@@ -1095,34 +1139,28 @@ cameraToggle.addEventListener("click", () => {
   drawMap();
 });
 imageryToggle.addEventListener("click", () => {
-  if (!satelliteMap) return;
+  if (!imageryReady) return;
   imageryMode = imageryMode === "satellite" ? "simulated" : "satellite";
   satelliteMapElement.hidden = imageryMode !== "satellite";
+  imageryCredit.hidden = imageryMode !== "satellite";
   map.classList.toggle("is-satellite-overlay", imageryMode === "satellite");
-  imageryToggle.textContent = imageryMode === "satellite" ? "MAP: SATELLITE" : "MAP: SIMULATED";
+  imageryToggle.textContent = imageryMode === "satellite" ? "MAP: USGS AERIAL" : "MAP: SIMULATED";
   imageryToggle.setAttribute("aria-pressed", String(imageryMode === "satellite"));
-  mapStatus.hidden = true;
+  imageryStatus.hidden = true;
   drawMap();
 });
-window.initializeFireforceSatelliteMap = () => {
-  if (!window.google?.maps || satelliteMap) return;
-  satelliteMap = new window.google.maps.Map(satelliteMapElement, {
-    center: { lat: 45.31, lng: -121.75 },
-    zoom: 13,
-    mapTypeId: "satellite",
-    disableDefaultUI: true,
-    disableDoubleClickZoom: true,
-    gestureHandling: "none",
-    keyboardShortcuts: false,
-    clickableIcons: false,
-  });
-  imageryToggle.disabled = false;
-  imageryToggle.textContent = "MAP: SATELLITE";
-  imageryMode = "satellite";
+window.initializeFireforceImagery = () => {
   satelliteMapElement.hidden = false;
+  drawImageryTiles();
+  imageryReady = true;
+  imageryMode = "satellite";
+  imageryToggle.disabled = false;
+  imageryToggle.textContent = "MAP: USGS AERIAL";
+  satelliteMapElement.hidden = false;
+  imageryCredit.hidden = false;
   map.classList.add("is-satellite-overlay");
   imageryToggle.setAttribute("aria-pressed", "true");
-  mapStatus.hidden = true;
+  imageryStatus.hidden = true;
   drawMap();
 };
 retryAction.addEventListener("click", () => {
@@ -1140,7 +1178,10 @@ window.addEventListener("stop-solo-operation", () => {
   rechargeFrame = 0;
   clearControls();
 });
-window.addEventListener("resize", drawMap);
+window.addEventListener("resize", () => {
+  drawMap();
+  if (imageryMode === "satellite" && imageryReady) drawImageryTiles();
+});
 
 const keyControls = {
   ArrowUp: "up",

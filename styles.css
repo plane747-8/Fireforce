@@ -573,6 +573,38 @@ h1 span {
   background: #1a2a20;
 }
 
+.satellite-map[hidden] {
+  display: none;
+}
+
+.imagery-tile {
+  position: absolute;
+  width: 256px;
+  height: 256px;
+  max-width: none;
+  user-select: none;
+}
+
+.imagery-credit {
+  position: absolute;
+  z-index: 2;
+  right: 8px;
+  bottom: 8px;
+  padding: 4px 6px;
+  background: rgba(14, 21, 16, 0.8);
+  color: #e8e7dc;
+  font-size: 7px;
+  text-decoration: none;
+}
+
+.imagery-credit:hover {
+  color: var(--accent);
+}
+
+.imagery-credit[hidden] {
+  display: none;
+}
+
 .operation-map.is-satellite-overlay {
   background: transparent;
 }

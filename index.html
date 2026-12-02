@@ -7,7 +7,6 @@
     <meta name="description" content="FIREFORCE — Wildfire Intelligence & Response">
     <title>FIREFORCE | Wildfire Intelligence &amp; Response</title>
     <link rel="stylesheet" href="styles.css">
-    <script src="maps-config.js" defer></script>
     <script src="main.js" defer></script>
     <script src="operation.js" defer></script>
   </head>
@@ -76,7 +75,8 @@
               <button class="camera-toggle" id="camera-toggle" type="button" aria-pressed="false">CAMERA: TOP-DOWN</button>
             </div>
             <div class="map-viewport">
-              <div class="satellite-map" id="satellite-map" aria-hidden="true"></div>
+              <div class="satellite-map" id="satellite-map" aria-hidden="true" hidden></div>
+              <a class="imagery-credit" id="imagery-credit" href="https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer" target="_blank" rel="noopener noreferrer" hidden>USDA · USGS The National Map: Orthoimagery</a>
               <canvas class="operation-map" width="900" height="560" aria-label="Forest sector map. Pilot the drone with WASD, arrow keys, or the directional pad.">
                 Forest sector map. Fly the drone to deploy sensor pods and return to base.
               </canvas>

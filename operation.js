@@ -131,10 +131,120 @@ const heldControls = new Set();
 let forest = [];
 let imageryCenter = { latitude: levels[0].latitude, longitude: levels[0].longitude };
 let regionStep = 0;
+const terrainProfile = [];
+const elevationCache = new Map();
+let terrainProfileStatus = "not-loaded";
+let terrainProfileRequestAnchor = null;
+let terrainProfileRequestId = 0;
 const localRandom = (seed) => {
   const raw = Math.sin(seed) * 43758.5453;
   return raw - Math.floor(raw);
 };
+
+function getDroneCoordinates() {
+  const latitude = imageryCenter.latitude
+    + (mapHeight / 2 - drone.y) * worldMetersPerUnit / 111320;
+  const longitude = imageryCenter.longitude
+    + (drone.x - mapWidth / 2) * worldMetersPerUnit
+      / (111320 * Math.cos(latitude * Math.PI / 180));
+  return { latitude, longitude };
+}
+
+async function getElevation(latitude, longitude) {
+  const roundedLatitude = Number(latitude.toFixed(3));
+  const roundedLongitude = Number(longitude.toFixed(3));
+  const cacheKey = `${roundedLatitude},${roundedLongitude}`;
+  if (elevationCache.has(cacheKey)) return elevationCache.get(cacheKey);
+
+  const url = new URL("https://epqs.nationalmap.gov/v1/json");
+  url.searchParams.set("x", String(roundedLongitude));
+  url.searchParams.set("y", String(roundedLatitude));
+  url.searchParams.set("units", "Feet");
+  url.searchParams.set("wkid", "4326");
+  url.searchParams.set("includeDate", "False");
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`USGS elevation request failed (${response.status}).`);
+
+  const result = await response.json();
+  if (!Number.isFinite(result.value) || result.value <= -1000) {
+    throw new Error("USGS returned an invalid elevation.");
+  }
+  elevationCache.set(cacheKey, result.value);
+  return result.value;
+}
+
+async function loadTerrainProfile() {
+  if (terrainProfileRequestAnchor
+    && distance(drone, terrainProfileRequestAnchor) < 300
+    && terrainProfileStatus !== "not-loaded") return;
+
+  const requestId = ++terrainProfileRequestId;
+  const anchor = { x: drone.x, y: drone.y };
+  terrainProfileRequestAnchor = anchor;
+  terrainProfileStatus = "loading";
+  const { latitude, longitude } = getDroneCoordinates();
+  const offsets = [-500, -250, 0, 250, 500];
+  const samples = [];
+  let lastError;
+
+  await Promise.all(offsets.map(async (offset) => {
+    const sampleLongitude = longitude
+      + offset * worldMetersPerUnit / (111320 * Math.cos(latitude * Math.PI / 180));
+    try {
+      const elevation = await getElevation(latitude, sampleLongitude);
+      if (requestId !== terrainProfileRequestId) return;
+      samples.push({ x: anchor.x + offset, elevation });
+      samples.sort((first, second) => first.x - second.x);
+      if (samples.length >= 3) {
+        terrainProfile.splice(0, terrainProfile.length, ...samples);
+        terrainProfileStatus = "ready";
+        drawMap();
+      }
+    } catch (error) {
+      lastError = error;
+    }
+  }));
+  if (requestId !== terrainProfileRequestId) return;
+
+  if (samples.length < 3) {
+    terrainProfileStatus = "unavailable";
+    terrainProfile.splice(0, terrainProfile.length);
+    console.warn("Unable to load enough USGS elevation samples for the terrain profile.", lastError);
+  } else {
+    terrainProfile.splice(0, terrainProfile.length, ...samples);
+    terrainProfileStatus = "ready";
+  }
+  drawMap();
+}
+
+function terrainElevationAt(x) {
+  if (terrainProfile.length === 0) return 0;
+  if (x <= terrainProfile[0].x) return terrainProfile[0].elevation;
+  const lastPoint = terrainProfile[terrainProfile.length - 1];
+  if (x >= lastPoint.x) return lastPoint.elevation;
+
+  const rightIndex = terrainProfile.findIndex((point) => point.x >= x);
+  const leftPoint = terrainProfile[rightIndex - 1];
+  const rightPoint = terrainProfile[rightIndex];
+  const rawProgress = (x - leftPoint.x) / (rightPoint.x - leftPoint.x);
+  const progress = rawProgress * rawProgress * (3 - 2 * rawProgress);
+  return leftPoint.elevation + (rightPoint.elevation - leftPoint.elevation) * progress;
+}
+
+function terrainDescription() {
+  if (terrainProfileStatus === "loading" || terrainProfileStatus === "not-loaded") return "USGS TERRAIN LOADING";
+  if (terrainProfileStatus === "unavailable") return "USGS TERRAIN UNAVAILABLE";
+
+  const centerElevation = terrainElevationAt(drone.x);
+  const nearbyAverage = (terrainElevationAt(drone.x - 180) + terrainElevationAt(drone.x + 180)) / 2;
+  const relief = centerElevation - nearbyAverage;
+  const terrainType = relief < -120 ? "VALLEY"
+    : relief > 120 ? "RIDGELINE"
+      : Math.abs(terrainElevationAt(drone.x - 260) - terrainElevationAt(drone.x + 260)) > 180
+        ? "SLOPE"
+        : "GENTLE TERRAIN";
+  return `${terrainType} / ${Math.round(centerElevation).toLocaleString()} FT`;
+}
 
 function createForestTree(x, y, seed) {
   const size = levels[levelIndex].treeDensity < 0.5
@@ -196,6 +306,11 @@ function rebaseWorldForDrone() {
   sensors.forEach(shift);
   landingSites.forEach(shift);
   forest.forEach(shift);
+  terrainProfile.forEach((point) => { point.x += shiftX; });
+  if (terrainProfileRequestAnchor) {
+    terrainProfileRequestAnchor.x += shiftX;
+    terrainProfileRequestAnchor.y += shiftY;
+  }
 
   landingSites.splice(0, landingSites.length, ...landingSites.filter((site) =>
     site.x > -70 && site.x < mapWidth + 70 && site.y > -70 && site.y < mapHeight + 70));
@@ -301,34 +416,53 @@ function drawSideView() {
   sky.addColorStop(1, "#18271e");
   const groundY = mapHeight * 0.76;
   mapContext.fillStyle = sky;
-  mapContext.fillRect(0, 0, mapWidth, groundY);
+  mapContext.fillRect(0, 0, mapWidth, mapHeight);
 
   const altitudePixelsPerFoot = 1.8;
+  const centerElevation = terrainElevationAt(drone.x);
+  const terrainYAtWorldX = (worldX) => {
+    if (terrainProfile.length === 0) return groundY - 30 * Math.sin((worldX - drone.x) / 260);
+    const reliefFeet = terrainElevationAt(worldX) - centerElevation;
+    return groundY - Math.max(-100, Math.min(100, reliefFeet * 0.065));
+  };
+  const terrainYAtScreenX = (screenX) =>
+    terrainYAtWorldX(drone.x + (screenX - mapWidth * 0.5) / 0.88);
   const treesInView = forest
     .filter((tree) => Math.abs(tree.y - drone.y) < 230)
     .sort((first, second) => second.y - first.y);
 
-  mapContext.fillStyle = imageryMode === "satellite"
-    ? "rgba(12, 21, 16, 0.3)"
-    : "rgba(12, 21, 16, 0.88)";
+  const groundFill = mapContext.createLinearGradient(0, groundY - 110, 0, mapHeight);
+  groundFill.addColorStop(0, "rgba(42, 64, 43, 0.96)");
+  groundFill.addColorStop(0.45, "rgba(29, 46, 33, 0.97)");
+  groundFill.addColorStop(1, "rgba(14, 23, 18, 0.98)");
+  mapContext.fillStyle = groundFill;
   mapContext.beginPath();
-  mapContext.moveTo(0, groundY);
-  mapContext.quadraticCurveTo(mapWidth * 0.47, groundY - 30, mapWidth, groundY + 10);
+  mapContext.moveTo(0, terrainYAtScreenX(0));
+  for (let x = 18; x < mapWidth; x += 18) mapContext.lineTo(x, terrainYAtScreenX(x));
+  mapContext.lineTo(mapWidth, terrainYAtScreenX(mapWidth));
   mapContext.lineTo(mapWidth, mapHeight);
   mapContext.lineTo(0, mapHeight);
   mapContext.closePath();
   mapContext.fill();
+  mapContext.strokeStyle = "rgba(154, 177, 123, 0.42)";
+  mapContext.lineWidth = 1.5;
+  mapContext.beginPath();
+  mapContext.moveTo(0, terrainYAtScreenX(0));
+  for (let x = 18; x < mapWidth; x += 18) mapContext.lineTo(x, terrainYAtScreenX(x));
+  mapContext.lineTo(mapWidth, terrainYAtScreenX(mapWidth));
+  mapContext.stroke();
 
   for (let index = 0; index < 38; index += 1) {
     const seed = index * 43.17 + 17.3;
     const x = localRandom(seed) * mapWidth;
+    const treeGroundY = terrainYAtScreenX(x);
     const treeHeight = 24 + localRandom(seed + 11.7) * 34;
     const width = treeHeight * 0.38;
     mapContext.fillStyle = index % 3 === 0 ? "rgba(33, 56, 39, 0.88)" : "rgba(40, 66, 45, 0.82)";
     mapContext.beginPath();
-    mapContext.moveTo(x, groundY - treeHeight);
-    mapContext.lineTo(x - width, groundY + 3);
-    mapContext.lineTo(x + width, groundY + 3);
+    mapContext.moveTo(x, treeGroundY - treeHeight);
+    mapContext.lineTo(x - width, treeGroundY + 3);
+    mapContext.lineTo(x + width, treeGroundY + 3);
     mapContext.closePath();
     mapContext.fill();
   }
@@ -340,36 +474,46 @@ function drawSideView() {
     const depthScale = Math.max(0.72, Math.min(1.18, 1 + (tree.y - drone.y) / 650));
     const treeHeight = (tree.size * 4 + 5) * altitudePixelsPerFoot * depthScale;
     const width = treeHeight * 0.42;
-    const top = groundY - treeHeight;
+    const treeGroundY = terrainYAtWorldX(tree.x);
+    const top = treeGroundY - treeHeight;
     const colors = ["#294532", "#34533a", "#3e6042"];
     mapContext.fillStyle = "#493f2a";
-    mapContext.fillRect(x - 2, groundY - treeHeight * 0.12, 4, treeHeight * 0.17);
+    mapContext.fillRect(x - 2, treeGroundY - treeHeight * 0.12, 4, treeHeight * 0.17);
     mapContext.fillStyle = colors[tree.shade];
     mapContext.beginPath();
     mapContext.moveTo(x, top);
-    mapContext.lineTo(x - width, groundY);
-    mapContext.lineTo(x + width, groundY);
+    mapContext.lineTo(x - width, treeGroundY);
+    mapContext.lineTo(x + width, treeGroundY);
     mapContext.closePath();
     mapContext.fill();
     mapContext.fillStyle = "rgba(115, 145, 92, 0.32)";
     mapContext.beginPath();
     mapContext.moveTo(x, top + treeHeight * 0.16);
-    mapContext.lineTo(x - width * 0.42, groundY - treeHeight * 0.3);
-    mapContext.lineTo(x + width * 0.32, groundY - treeHeight * 0.3);
+    mapContext.lineTo(x - width * 0.42, treeGroundY - treeHeight * 0.3);
+    mapContext.lineTo(x + width * 0.32, treeGroundY - treeHeight * 0.3);
     mapContext.closePath();
     mapContext.fill();
   }
 
+  mapContext.strokeStyle = "rgba(186, 197, 143, 0.62)";
+  mapContext.lineWidth = 2;
+  mapContext.beginPath();
+  mapContext.moveTo(0, terrainYAtScreenX(0));
+  for (let x = 18; x < mapWidth; x += 18) mapContext.lineTo(x, terrainYAtScreenX(x));
+  mapContext.lineTo(mapWidth, terrainYAtScreenX(mapWidth));
+  mapContext.stroke();
+
   mapContext.strokeStyle = "rgba(211, 239, 131, 0.65)";
   mapContext.setLineDash([5, 6]);
   mapContext.beginPath();
-  mapContext.moveTo(mapWidth * 0.5, groundY);
-  mapContext.lineTo(mapWidth * 0.5, groundY - maxAltitude * altitudePixelsPerFoot);
+  const droneGroundY = terrainYAtWorldX(drone.x);
+  mapContext.moveTo(mapWidth * 0.5, droneGroundY);
+  mapContext.lineTo(mapWidth * 0.5, droneGroundY - maxAltitude * altitudePixelsPerFoot);
   mapContext.stroke();
   mapContext.setLineDash([]);
 
   for (let feet = 0; feet <= maxAltitude; feet += 20) {
-    const y = groundY - feet * altitudePixelsPerFoot;
+    const y = droneGroundY - feet * altitudePixelsPerFoot;
     mapContext.strokeStyle = "rgba(225, 233, 214, 0.22)";
     mapContext.beginPath();
     mapContext.moveTo(mapWidth * 0.5 - 8, y);
@@ -382,7 +526,7 @@ function drawSideView() {
     }
   }
 
-  const droneY = groundY - drone.altitude * altitudePixelsPerFoot;
+  const droneY = droneGroundY - drone.altitude * altitudePixelsPerFoot;
   mapContext.save();
   mapContext.translate(mapWidth * 0.5, droneY);
   mapContext.strokeStyle = drone.crashed ? "#f07865" : "#d3ef83";
@@ -409,21 +553,23 @@ function drawSideView() {
 
   mapContext.fillStyle = "#e8e7dc";
   mapContext.font = '11px "DM Mono", monospace';
-  mapContext.fillText(`SIDE CAMERA  /  ${drone.altitude} FT AGL  /  ${drone.altitude === 0 ? "LANDED" : "IN THE AIR"}`, 22, 29);
+  mapContext.fillText(`SIDE CAMERA  /  ${drone.altitude} FT AGL  /  ${drone.altitude === 0 ? "LANDED" : "IN THE AIR"}  /  ${terrainDescription()}`, 22, 29);
   mapContext.fillStyle = "rgba(220, 228, 211, 0.72)";
-  mapContext.fillText(imageryMode === "satellite"
-    ? "USGS AERIAL GROUND CONTEXT — LOCAL CANOPY PROFILE"
-    : "LOCAL CANOPY PROFILE — LOWER CAREFULLY BELOW TREETOPS", 22, mapHeight - 22);
+  mapContext.fillText(terrainProfileStatus === "ready"
+    ? "USGS 3DEP ELEVATION PROFILE — TERRAIN SHAPE TRACKS DRONE LOCATION"
+    : terrainProfileStatus === "unavailable"
+      ? "LOCAL CANOPY PROFILE — USGS TERRAIN DATA UNAVAILABLE"
+      : "LOCAL CANOPY PROFILE — USGS TERRAIN LOADING", 22, mapHeight - 22);
 
   if (fire.active) {
     const fireX = mapWidth * 0.5 + (fire.x - drone.x) * 0.88;
     if (fireX > 12 && fireX < mapWidth - 12) {
       mapContext.fillStyle = "#f08c54";
       mapContext.beginPath();
-      mapContext.arc(fireX, groundY - 8, 6, 0, Math.PI * 2);
+      mapContext.arc(fireX, terrainYAtWorldX(fire.x) - 8, 6, 0, Math.PI * 2);
       mapContext.fill();
       mapContext.fillStyle = "#ffd9af";
-      mapContext.fillText("FIRE", fireX + 13, groundY - 7);
+      mapContext.fillText("FIRE", fireX + 13, terrainYAtWorldX(fire.x) - 7);
     }
   }
 }
@@ -824,6 +970,7 @@ function updateFlight(now) {
     rebaseWorldForDrone();
     drone.headingX = directionX;
     drone.headingY = directionY;
+    if (cameraMode === "side") loadTerrainProfile();
   }
 
   drone.battery = Math.max(0, drone.battery - elapsed * (moving ? flightDrainRate : hoverDrainRate));
@@ -1206,6 +1353,10 @@ function resetOperation() {
   drone.crashed = false;
   drone.headingX = 1;
   drone.headingY = 0;
+  terrainProfile.splice(0, terrainProfile.length);
+  terrainProfileRequestAnchor = null;
+  terrainProfileRequestId += 1;
+  terrainProfileStatus = "not-loaded";
   clearControls();
   phase = "deploy";
   tick = 0;
@@ -1274,6 +1425,7 @@ cameraToggle.addEventListener("click", () => {
   map.setAttribute("aria-label", cameraMode === "top"
     ? "Forest sector map. Pilot the drone with WASD, arrow keys, or the directional pad."
     : "Side camera showing drone altitude, nearby treetops, and forest floor.");
+  if (cameraMode === "side") loadTerrainProfile();
   drawMap();
 });
 imageryToggle.addEventListener("click", () => {

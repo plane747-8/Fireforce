@@ -7,6 +7,7 @@
     <meta name="description" content="FIREFORCE — Wildfire Intelligence & Response">
     <title>FIREFORCE | Wildfire Intelligence &amp; Response</title>
     <link rel="stylesheet" href="styles.css">
+    <script src="maps-config.js" defer></script>
     <script src="main.js" defer></script>
     <script src="operation.js" defer></script>
   </head>
@@ -57,7 +58,7 @@
         <div class="operation-heading">
           <button class="back-button" type="button" data-action="home">← MAIN MENU</button>
           <div class="mission-heading">
-            <p class="eyebrow"><span class="eyebrow-line"></span> SOLO FIELD OPERATION 001</p>
+            <p class="eyebrow"><span class="eyebrow-line"></span> SOLO CAMPAIGN <span id="campaign-level">LEVEL 01 / 03</span></p>
             <h2 id="operation-title">PRE-SEASON DEPLOYMENT</h2>
           </div>
           <div class="operation-clock">
@@ -69,13 +70,18 @@
         <div class="operation-layout">
           <section class="map-frame" aria-label="Forest sector map">
             <div class="map-topline">
-              <span>SECTOR MAP <span class="map-divider">/</span> NORTH FORK</span>
+              <span>SECTOR MAP <span class="map-divider">/</span> <span id="sector-name">NORTH FORK</span></span>
               <span class="map-instruction" id="map-instruction">DRONE AT BASE — TAKE OFF TO BEGIN FLIGHT</span>
+              <button class="camera-toggle" id="imagery-toggle" type="button" aria-pressed="false" disabled>MAP: SIMULATED</button>
               <button class="camera-toggle" id="camera-toggle" type="button" aria-pressed="false">CAMERA: TOP-DOWN</button>
             </div>
-            <canvas class="operation-map" width="900" height="560" aria-label="Forest sector map. Pilot the drone with WASD, arrow keys, or the directional pad.">
-              Forest sector map. Fly the drone to deploy sensor pods and return to base.
-            </canvas>
+            <div class="map-viewport">
+              <div class="satellite-map" id="satellite-map" aria-hidden="true"></div>
+              <canvas class="operation-map" width="900" height="560" aria-label="Forest sector map. Pilot the drone with WASD, arrow keys, or the directional pad.">
+                Forest sector map. Fly the drone to deploy sensor pods and return to base.
+              </canvas>
+              <p class="map-status" id="map-status" role="status" hidden></p>
+            </div>
             <div class="map-legend">
               <span><i class="legend-sensor"></i> SENSOR COVERAGE</span>
               <span><i class="legend-clearing"></i> SAFE LANDING CLEARING</span>

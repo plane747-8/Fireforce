@@ -551,12 +551,49 @@ h1 span {
 .operation-map {
   display: block;
   width: 100%;
-  height: auto;
-  flex: 0 1 auto;
+  height: 100%;
+  position: relative;
+  z-index: 1;
   aspect-ratio: 45 / 28;
   object-fit: contain;
   cursor: crosshair;
   touch-action: manipulation;
+}
+
+.map-viewport {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 45 / 28;
+  overflow: hidden;
+}
+
+.satellite-map {
+  position: absolute;
+  inset: 0;
+  background: #1a2a20;
+}
+
+.operation-map.is-satellite-overlay {
+  background: transparent;
+}
+
+.map-status {
+  position: absolute;
+  z-index: 2;
+  right: 12px;
+  bottom: 10px;
+  max-width: min(80%, 360px);
+  margin: 0;
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  background: rgba(14, 21, 16, 0.9);
+  color: var(--muted);
+  font-size: 8px;
+  line-height: 1.5;
+}
+
+.map-status[hidden] {
+  display: none;
 }
 
 .map-legend {

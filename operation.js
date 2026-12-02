@@ -4,8 +4,13 @@ const operationAction = document.querySelector("#operation-action");
 const dropPodAction = document.querySelector("#drop-pod-action");
 const retryAction = document.querySelector("#retry-action");
 const actionLabel = document.querySelector("#operation-action-label");
+const campaignLevelLabel = document.querySelector("#campaign-level");
+const operationTitle = document.querySelector("#operation-title");
+const sectorNameLabel = document.querySelector("#sector-name");
 const mapInstruction = document.querySelector("#map-instruction");
 const cameraToggle = document.querySelector("#camera-toggle");
+const imageryToggle = document.querySelector("#imagery-toggle");
+const satelliteMapElement = document.querySelector("#satellite-map");
 const phaseLabel = document.querySelector("#phase-label");
 const clockLabel = document.querySelector("#operation-clock");
 const podCountLabel = document.querySelector("#pod-count");
@@ -39,7 +44,44 @@ const mapHeight = map.height;
 const baseLocation = { x: 86, y: 492 };
 const maxAltitude = 100;
 const altitudeStep = 10;
-const sensorRange = 178;
+const levels = [
+  {
+    name: "NORTH FORK",
+    title: "PRE-SEASON DEPLOYMENT",
+    battery: 100,
+    sensorRange: 178,
+    ignitionTick: 7,
+    responseWindow: 5,
+    spreadLimit: 20,
+    temperature: 24,
+    humidity: 32,
+    wind: 12,
+  },
+  {
+    name: "PINE RIDGE",
+    title: "DRY WIND WATCH",
+    battery: 88,
+    sensorRange: 158,
+    ignitionTick: 6,
+    responseWindow: 4,
+    spreadLimit: 16,
+    temperature: 31,
+    humidity: 24,
+    wind: 20,
+  },
+  {
+    name: "ASH CANYON",
+    title: "RED FLAG EMERGENCY",
+    battery: 78,
+    sensorRange: 140,
+    ignitionTick: 5,
+    responseWindow: 3,
+    spreadLimit: 13,
+    temperature: 37,
+    humidity: 16,
+    wind: 28,
+  },
+];
 const baseRadius = 48;
 const droneSpeed = 170;
 const flightDrainRate = 1.8;
@@ -55,12 +97,15 @@ const landingSites = [
 const drone = { x: baseLocation.x, y: baseLocation.y, battery: 100, altitude: 0, airborne: false, crashed: false, headingX: 1, headingY: 0 };
 const fire = { active: false, age: 0, visible: false, x: 0, y: 0 };
 let phase = "deploy";
+let levelIndex = 0;
 let tick = 0;
 let intervalId = 0;
 let flightFrame = 0;
 let rechargeFrame = 0;
 let lastFlightFrame = 0;
 let cameraMode = "top";
+let imageryMode = "simulated";
+let satelliteMap = null;
 let missionFlashTimer = 0;
 const heldControls = new Set();
 
@@ -86,6 +131,10 @@ function drawMap() {
   }
 
   mapContext.clearRect(0, 0, mapWidth, mapHeight);
+  if (imageryMode === "satellite") {
+    drawSatelliteOverlay();
+    return;
+  }
   mapContext.fillStyle = "#1a2a20";
   mapContext.fillRect(0, 0, mapWidth, mapHeight);
 
@@ -97,6 +146,16 @@ function drawMap() {
   drawMapLabels();
   drawBase();
 
+  for (const sensor of sensors) drawSensor(sensor);
+  if (fire.active) drawFire();
+  drawDrone();
+}
+
+function drawSatelliteOverlay() {
+  drawRiskArea();
+  drawLandingSites();
+  drawMapLabels();
+  drawBase();
   for (const sensor of sensors) drawSensor(sensor);
   if (fire.active) drawFire();
   drawDrone();
@@ -356,7 +415,7 @@ function drawMapLabels() {
 
   mapContext.fillStyle = "rgba(232, 194, 146, 0.88)";
   mapContext.font = '9px "DM Mono", monospace';
-  mapContext.fillText("WOODLAND / DRY FUEL ZONES", 540, 40);
+  mapContext.fillText(`${levels[levelIndex].name} / DRY FUEL ZONES`, 540, 40);
   mapContext.fillStyle = "rgba(192, 197, 174, 0.62)";
   mapContext.fillText("NORTH FORK ACCESS TRACK", 50, 440);
 }
@@ -435,7 +494,7 @@ function drawDrone() {
 
 function drawSensor(sensor) {
   mapContext.beginPath();
-  mapContext.arc(sensor.x, sensor.y, sensorRange, 0, Math.PI * 2);
+  mapContext.arc(sensor.x, sensor.y, levels[levelIndex].sensorRange, 0, Math.PI * 2);
   mapContext.fillStyle = "rgba(211, 239, 131, 0.045)";
   mapContext.fill();
   mapContext.strokeStyle = "rgba(211, 239, 131, 0.38)";
@@ -799,12 +858,12 @@ function advanceTime() {
   updateClock();
   updateWeather();
 
-  if (tick === 7) {
+  if (tick === levels[levelIndex].ignitionTick) {
     const ignition = pickFireLocation();
     fire.x = ignition.x;
     fire.y = ignition.y;
     fire.active = true;
-    const detected = sensors.some((sensor) => distance(sensor, fire) <= sensorRange);
+    const detected = sensors.some((sensor) => distance(sensor, fire) <= levels[levelIndex].sensorRange);
     if (detected) {
       confirmFire("SENSOR ALERT", `Thermal anomaly confirmed in the ${describeFireSector()}. Request a response team?`);
     } else {
@@ -818,12 +877,12 @@ function advanceTime() {
     drawMap();
   }
 
-  if (phase === "responding" && fire.age >= 5) {
+  if (phase === "responding" && fire.age >= levels[levelIndex].responseWindow) {
     finishOperation(true);
     return;
   }
 
-  if ((phase === "monitoring" || phase === "alert") && fire.age >= 20) {
+  if ((phase === "monitoring" || phase === "alert") && fire.age >= levels[levelIndex].spreadLimit) {
     finishOperation(false);
     return;
   }
@@ -869,24 +928,34 @@ function finishOperation(success) {
   intervalId = 0;
   phase = success ? "won" : "lost";
   phaseLabel.textContent = success ? "INCIDENT CONTAINED" : "OPERATION FAILED";
-  missionStatus.textContent = success ? "FIRE CONTAINED" : "FIRE ESCAPED INITIAL ATTACK";
+  missionStatus.textContent = success
+    ? levelIndex === levels.length - 1 ? "CAMPAIGN COMPLETE" : "FIRE CONTAINED"
+    : "FIRE ESCAPED INITIAL ATTACK";
   missionDescription.textContent = success
-    ? "Your sensor network caught the ignition early. The response team contained the fire before it reached the surrounding forest."
+    ? levelIndex === levels.length - 1
+      ? "All three sectors are secure. Your intelligence network caught each fire in time for responders to contain it."
+      : `Sector ${levels[levelIndex].name} is secure. The next operation has hotter, drier conditions and less time to respond.`
     : "The fire spread beyond the initial response window. Review your sensor coverage and try the operation again.";
   mapInstruction.textContent = success ? "SECTOR SECURE" : "INCIDENT SPREAD BEYOND CONTROL";
   hint.textContent = success ? "OPERATION COMPLETE  •  YOUR EARLY DETECTION PROTECTED THE SECTOR" : "REVIEW COVERAGE AND REDEPLOY YOUR SENSOR NETWORK";
-  setEvent(success ? "MISSION COMPLETE" : "MISSION FAILED", success
-    ? "Good work, operator. Early intelligence made a rapid response possible."
+  setEvent(success ? (levelIndex === levels.length - 1 ? "CAMPAIGN COMPLETE" : "MISSION COMPLETE") : "MISSION FAILED", success
+    ? levelIndex === levels.length - 1
+      ? "Excellent work, operator. You protected every sector in the campaign."
+      : "Good work, operator. The next sector has more severe conditions and a shorter response window."
     : "No timely response reached the fire. Adjust the placement of your sensor pods.", !success);
   operationAction.hidden = true;
   retryAction.hidden = false;
+  retryAction.textContent = success
+    ? levelIndex === levels.length - 1 ? "REPLAY CAMPAIGN" : "NEXT LEVEL"
+    : "RESTART LEVEL";
   drawMap();
 }
 
 function updateWeather() {
-  temperatureLabel.textContent = `${24 + Math.min(tick, 16)}°`;
-  humidityLabel.textContent = `${Math.max(14, 32 - tick)}%`;
-  windLabel.textContent = String(12 + Math.min(Math.floor(tick / 2), 13));
+  const conditions = levels[levelIndex];
+  temperatureLabel.textContent = `${conditions.temperature + Math.min(tick, 16)}°`;
+  humidityLabel.textContent = `${Math.max(8, conditions.humidity - tick)}%`;
+  windLabel.textContent = String(conditions.wind + Math.min(Math.floor(tick / 2), 13));
 }
 
 function pickFireLocation() {
@@ -953,7 +1022,7 @@ function resetOperation() {
   sensors.length = 0;
   drone.x = baseLocation.x;
   drone.y = baseLocation.y;
-  drone.battery = 100;
+  drone.battery = levels[levelIndex].battery;
   drone.altitude = 0;
   drone.airborne = false;
   drone.crashed = false;
@@ -967,20 +1036,33 @@ function resetOperation() {
   fire.visible = false;
   phaseLabel.textContent = "DEPLOYMENT PHASE";
   clockLabel.textContent = "DAY 01 / 06:00";
+  campaignLevelLabel.textContent = `LEVEL ${String(levelIndex + 1).padStart(2, "0")} / ${String(levels.length).padStart(2, "0")}`;
+  operationTitle.textContent = levels[levelIndex].title;
+  sectorNameLabel.textContent = levels[levelIndex].name;
   missionStatus.textContent = "PILOT DRONE TO DEPLOY PODS";
-  missionDescription.textContent = "Fly above the canopy, use the side camera to judge your height, and land in clearings before dropping sensor pods.";
+  missionDescription.textContent = levelIndex === 0
+    ? "Fly above the canopy, use the side camera to judge your height, and land in clearings before dropping sensor pods."
+    : `Deploy three pods, return to base, and monitor ${levels[levelIndex].name}. Conditions are severe; cover the sector carefully and respond fast.`;
   mapInstruction.textContent = "DRONE AT BASE — TAKE OFF TO BEGIN FLIGHT";
   hint.textContent = "TAKE OFF  •  PILOT WITH W / A / S / D OR ARROW KEYS  •  RETURN TO BASE";
-  temperatureLabel.textContent = "24°";
-  humidityLabel.textContent = "32%";
-  windLabel.textContent = "12";
+  temperatureLabel.textContent = `${levels[levelIndex].temperature}°`;
+  humidityLabel.textContent = `${levels[levelIndex].humidity}%`;
+  windLabel.textContent = String(levels[levelIndex].wind);
   weatherStatus.textContent = "FORECAST";
-  setEvent("FIELD INTELLIGENCE", "No active incidents. Sensors will report heat anomalies once monitoring begins.");
+  setEvent("FIELD INTELLIGENCE", levelIndex === 0
+    ? "No active incidents. Sensors will report heat anomalies once monitoring begins."
+    : `Forecast: ${levels[levelIndex].temperature}°C, ${levels[levelIndex].humidity}% humidity, winds ${levels[levelIndex].wind} km/h. Ignition risk is elevated.`);
   operationAction.hidden = false;
   retryAction.hidden = true;
+  retryAction.textContent = "RESTART LEVEL";
   cameraMode = "top";
   cameraToggle.textContent = "CAMERA: TOP-DOWN";
   cameraToggle.setAttribute("aria-pressed", "false");
+  if (imageryMode !== "satellite") imageryMode = "simulated";
+  imageryToggle.textContent = imageryMode === "satellite" ? "MAP: SATELLITE" : "MAP: SIMULATED";
+  imageryToggle.setAttribute("aria-pressed", String(imageryMode === "satellite"));
+  satelliteMapElement.hidden = imageryMode !== "satellite";
+  map.classList.toggle("is-satellite-overlay", imageryMode === "satellite");
   updateDeploymentUI();
   drawMap();
 }
@@ -1012,7 +1094,43 @@ cameraToggle.addEventListener("click", () => {
     : "Side camera showing drone altitude, nearby treetops, and forest floor.");
   drawMap();
 });
-retryAction.addEventListener("click", resetOperation);
+imageryToggle.addEventListener("click", () => {
+  if (!satelliteMap) return;
+  imageryMode = imageryMode === "satellite" ? "simulated" : "satellite";
+  satelliteMapElement.hidden = imageryMode !== "satellite";
+  map.classList.toggle("is-satellite-overlay", imageryMode === "satellite");
+  imageryToggle.textContent = imageryMode === "satellite" ? "MAP: SATELLITE" : "MAP: SIMULATED";
+  imageryToggle.setAttribute("aria-pressed", String(imageryMode === "satellite"));
+  mapStatus.hidden = true;
+  drawMap();
+});
+window.initializeFireforceSatelliteMap = () => {
+  if (!window.google?.maps || satelliteMap) return;
+  satelliteMap = new window.google.maps.Map(satelliteMapElement, {
+    center: { lat: 45.31, lng: -121.75 },
+    zoom: 13,
+    mapTypeId: "satellite",
+    disableDefaultUI: true,
+    disableDoubleClickZoom: true,
+    gestureHandling: "none",
+    keyboardShortcuts: false,
+    clickableIcons: false,
+  });
+  imageryToggle.disabled = false;
+  imageryToggle.textContent = "MAP: SATELLITE";
+  imageryMode = "satellite";
+  satelliteMapElement.hidden = false;
+  map.classList.add("is-satellite-overlay");
+  imageryToggle.setAttribute("aria-pressed", "true");
+  mapStatus.hidden = true;
+  drawMap();
+};
+retryAction.addEventListener("click", () => {
+  if (phase === "won") {
+    levelIndex = levelIndex === levels.length - 1 ? 0 : levelIndex + 1;
+  }
+  resetOperation();
+});
 window.addEventListener("start-solo-operation", resetOperation);
 window.addEventListener("stop-solo-operation", () => {
   window.clearInterval(intervalId);

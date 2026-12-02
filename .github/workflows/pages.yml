@@ -25,6 +25,11 @@ jobs:
         uses: actions/checkout@v4
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
+      - name: Configure optional Google Maps imagery
+        env:
+          GOOGLE_MAPS_API_KEY: ${{ secrets.GOOGLE_MAPS_API_KEY }}
+        run: |
+          python3 -c 'import json, os; open("maps-config.js", "w", encoding="utf-8").write("window.FIREFORCE_MAPS_API_KEY = " + json.dumps(os.environ.get("GOOGLE_MAPS_API_KEY", "")) + ";\n")'
       - name: Upload static site
         uses: actions/upload-pages-artifact@v3
         with:

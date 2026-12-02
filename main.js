@@ -6,11 +6,13 @@ const motionToggle = document.querySelector("#motion-toggle");
 const screen = document.querySelector(".screen");
 const hero = document.querySelector(".hero");
 const operation = document.querySelector(".operation");
+const mapStatus = document.querySelector("#map-status");
 
 let width = 0;
 let height = 0;
 let animationFrame = 0;
 let reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+let mapsLoading = false;
 const embers = Array.from({ length: 42 }, (_, index) => ({
   x: (index * 0.61803398875) % 1,
   y: (index * 0.7548776662) % 1,
@@ -87,6 +89,34 @@ function setReducedMotion(enabled) {
   drawLandscape(performance.now());
 }
 
+function initializeSatelliteImagery() {
+  if (!window.FIREFORCE_MAPS_API_KEY) {
+    mapStatus.textContent = "Google satellite imagery needs a restricted Maps API key.";
+    mapStatus.hidden = false;
+    return;
+  }
+  if (window.google?.maps) {
+    window.initializeFireforceSatelliteMap();
+    return;
+  }
+  if (mapsLoading) return;
+
+  mapsLoading = true;
+  window.onFireforceMapsReady = () => {
+    mapsLoading = false;
+    window.initializeFireforceSatelliteMap();
+  };
+  const script = document.createElement("script");
+  script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(window.FIREFORCE_MAPS_API_KEY)}&callback=onFireforceMapsReady`;
+  script.async = true;
+  script.onerror = () => {
+    mapsLoading = false;
+    mapStatus.textContent = "Google Maps could not load. Check the API key, enabled API, and site restrictions.";
+    mapStatus.hidden = false;
+  };
+  document.head.append(script);
+}
+
 document.querySelectorAll("[data-action]").forEach((button) => {
   button.addEventListener("click", () => {
     const action = button.dataset.action;
@@ -103,6 +133,7 @@ document.querySelectorAll("[data-action]").forEach((button) => {
       operation.hidden = false;
       screen.classList.add("is-operating");
       window.dispatchEvent(new Event("start-solo-operation"));
+      initializeSatelliteImagery();
       return;
     }
 
